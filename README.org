@@ -1,0 +1,678 @@
+#+title: org-supertask
+#+subtitle: A todo.txt-style task manager for Org mode, with Evil keys
+
+org-supertask is a keyboard driven task manager over plain =.org= files, with
+the look of the [[https://github.com/webstonehq/tuxedo][tuxedo]] todo.txt manager: a FILTERS pane, the list of tasks,
+meetings and projects, a DETAIL pane for the selected entry, a title bar and a
+status bar, in color themes, with a command palette, a help screen and a
+multi-selection mode.  It reads and writes one or more Org files of your
+choice.
+
+Everything stays regular Org.  Tasks are headings with your TODO keywords,
+priorities are =[#A]= cookies, dates are =SCHEDULED= / =DEADLINE= planning lines,
+clocks go to the =LOGBOOK= drawer and notes are the entry body.  All changes go
+through Org's own commands (=org-todo=, =org-schedule=, =org-clock-in=,
+=org-refile=, =org-archive-subtree=...), so logging, repeaters, =org-agenda=,
+capture and clock tables keep working on the same files.
+
+#+begin_example
+ FILTERS                   [✓] tasks + meetings  •  10 entries · 1 today  •  view:projects  sort:auto
+                           INBOX  1  ──────────────────────────────────────────────────
+ PROJECTS                  1   TODO       (C) Renew the domain due:2026-12-11            state     INPROGRESS
+   +Back-end     3  +Back-end  1/4  ─────────────────────────────────────  priority  (A) HIGH
+   +Main app         2  2 ▸ INPROGRESS (A) Audit log filter @backend sched:2026-12-0… project   +Back-end
+   +MEETINGS            2  3   BUG            Double CORS header @backend                tags      @backend
+   +Inbox               1  4   FEATURE    (B) Export as CSV                              sched     <2026-12-06 Sun> 2d ago
+                           +Main app  0/2  ─────────────────────────────────────────  due       <2026-12-11 Fri> Fri
+ TAGS                      5   TODO           Native app V2 sched:2026-12-14             clocked   2:20
+   @backend             2  6   IDEA           Animated weather icons @ideia              file      tasks
+   @ideia               1  MEETINGS  2  ───────────────────────────────────────────────  path      Tasks 2026 › Way2DS
+                           7   MEETING        Sprint planning at:2026-12-09@10:00-11:00            Back-end
+ STATES                    8   MEETING        Dev daily at:2026-12-08@09:30-09:45 rec:+…
+   TODO                 2                                                                NOTES
+   MEETING              2                                                                Search the audit logs by user and
+   PROJ                 2                                                                by date range.
+   IDEA                 1                                                                Export the result as CSV.
+   +4 more
+                                                                                         ORG
+ FILES                                                                                   *** INPROGRESS [#A] Audit log
+   tasks                6                                                                filter :backend:
+   meetings             2                                                                DEADLINE: <2026-12-11 Fri>
+                                                                                         SCHEDULED: <2026-12-06 Sun>
+ NORMAL   j/k · a add · x done · / filter · : cmd · ? help · u undo · q quit          8 open · 2026-12-08 · supertask 2.0.0
+#+end_example
+
+=▸= marks the selected line, =●= the entry being clocked, =¶= an entry with
+notes, =[2:20]= the clocked time (=[0:45/2:00]= with an effort), =1/4= the
+done/total entries of a project.  Dates are colored: red when overdue or due
+today, yellow when due soon or scheduled in the past, dim otherwise.
+
+* Installation (Doom Emacs)
+
+No =doom sync= is needed.  Add this to =~/.config/doom/config.el=, then restart
+Emacs (or evaluate the form):
+
+#+begin_src emacs-lisp
+(use-package! org-supertask
+  :load-path "~/<LOCATION_OF_THE_PACKAGE>/org-supertask"
+  :commands (org-supertask org-supertask-quick-add org-supertask-new-task
+             org-supertask-new-meeting org-supertask-new-project
+             org-supertask-clock-out org-supertask-clock-report
+             org-supertask-add-file org-supertask-remove-file
+             org-supertask-export-todotxt)
+  :init
+  ;; Your files: see "Your files" below.  %Y is the current year, so
+  ;; in January new entries go to "* Tasks 2027", created for you.
+  (setq org-supertask-files
+        '(("~/Documentos/MyOrg/my_tasks.org"
+           :name "tasks"
+           :inbox ("Tasks %Y" "Inbox")       ; tasks without a project
+           :projects ("Tasks %Y"))           ; new projects
+          ("~/<LOCATION_OF_THE_PACKAGE>/my_meetings.org"
+           :name "meetings"
+           :meetings ("Meetings %Y" "MEETINGS"))))
+  (map! :leader
+        :desc "SuperTask" "o s" #'org-supertask
+        (:prefix ("j" . "supertask")
+         :desc "Dashboard"     "j" #'org-supertask
+         :desc "Quick add"     "a" #'org-supertask-quick-add
+         :desc "New task"      "t" #'org-supertask-new-task
+         :desc "New meeting"   "m" #'org-supertask-new-meeting
+         :desc "New project"   "p" #'org-supertask-new-project
+         :desc "Clock out"     "o" #'org-supertask-clock-out
+         :desc "Clock report"  "r" #'org-supertask-clock-report
+         :desc "Add a file"    "f" #'org-supertask-add-file)))
+#+end_src
+
+Open the dashboard with =SPC o s= (or =SPC j j=, =M-x org-supertask=), press =?=
+for the keys and =:= for the command palette.  The quick add and the new
+task/meeting/project commands also work from any buffer.
+
+Requirements: Emacs 29.1+, Org 9.6+ (Doom ships Org 9.8), =transient= (built
+in).  Evil is optional; without it the same single keys work in Emacs state.
+
+* Your files
+
+** One or more files
+
+=org-supertask-files= lists the files to manage.  Each entry is a file, a
+directory (every =.org= file directly inside it) or a wildcard pattern:
+
+#+begin_src emacs-lisp
+(setq org-supertask-files '("~/org/work.org"
+                            "~/org/home.org"
+                            "~/org/projects/"          ; every .org file in it
+                            "~/org/clients-*.org"))    ; a pattern
+#+end_src
+
+All the files are shown together: the title bar names them (=tasks + meetings=),
+the FILTERS pane counts the open entries of each file, and the filter
+=file:NAME= (or a click on a file in the FILTERS pane) shows one file only.
+The symbol =agenda= instead of a list means your =org-agenda-files=.
+
+** Where new entries go
+
+An entry can be a list =(FILE . PROPERTIES)= instead of a plain file name:
+
+| Property             | Meaning                                                            |
+|----------------------+--------------------------------------------------------------------|
+| =:name "tasks"=      | the name of the file in the title bar, the FILTERS pane and DETAIL |
+| =:inbox HEADING=     | new tasks without a project go under HEADING of this file          |
+| =:meetings HEADING=  | new meetings without a project go under HEADING of this file       |
+| =:projects HEADING=  | new projects are created under HEADING of this file                |
+
+=HEADING= is a title (="Inbox"=), an outline path (=("Tasks %Y" "Inbox")=) or
+=t= for the top level of the file.  In a title, =%Y= is the current year (=%m=
+the month).  Missing headings are created when first needed: with the
+configuration above, the first task added without a =+project= creates
+=** Inbox= under =* Tasks 2026= in =my_tasks.org=, and the first entry of 2027
+creates =* Tasks 2027= (with its clock table and =** Project List=) and
+=* Meetings 2027= / =** MEETINGS=.  The sections of past years are still read:
+their meetings stay meetings, their inbox stays the inbox.
+
+Entries added with a =+project= (or from a project line) always go to that
+project, whatever file it is in.  A role no file gives falls back to the first
+file and to =org-supertask-inbox-heading= (="Tasks %Y" › "Inbox"=),
+=org-supertask-meetings-heading= (="Meetings %Y" › "MEETINGS"=) and
+=org-supertask-projects-heading= (="Tasks %Y"=).
+
+** The structure of the files
+
+org-supertask writes the files the way =my_tasks.org= and =my_meetings.org=
+are written:
+
+#+begin_src org
+,* Tasks 2026
+
+,#+BEGIN: clocktable :scope subtree :maxlevel 4
+,#+END:
+
+,** Project List
+
++ [[Back-end]]
++ [[Main app]]
+
+,** PROJ Back-end
+
+,*** TODO [#A] Audit log filter :backend:
+DEADLINE: <2026-12-18 sex> SCHEDULED: <2026-12-04 sex>
+
+Search the audit logs by user and by date range.
+
+
+,** PROJ Main app
+
+,** Inbox
+
+,*** TODO Call the bank
+#+end_src
+
+#+begin_src org
+,* Meetings 2026
+,** MEETINGS
+
+,*** MEETING Sprint review
+DEADLINE: <2026-12-10 qui 16:00> SCHEDULED: <2026-12-10 qui 15:00>
+- Attendees: Nuno, Helio
+
+,**** Notes
+
+Agenda of the review.
+#+end_src
+
+- *Projects* are =PROJ= headings of the projects section.  A new project goes
+  after the last project, and =** Project List= gets a =+ [[Project]]= link;
+  renaming, moving, deleting or archiving a project updates its link
+  (=org-supertask-project-list-heading=).
+- *Tasks* go under their project, or under =** Inbox= without one.
+- *Meetings* go under =** MEETINGS= (or in a project, with a =+project=).  The
+  end time is the =DEADLINE= (=org-supertask-meeting-end-style=), the
+  attendees a =- Attendees:= line (=org-supertask-attendees-style=), the notes
+  a =**** Notes= sub-heading (=org-supertask-meeting-notes-heading=).  A
+  heading right below =** MEETINGS= is a meeting even without a keyword, as
+  =*** Maestro Meeting=; a heading tagged =:meeting:= anywhere, too.
+- *Blank lines* follow each file: an entry is separated from the next one by
+  as many blank lines as its neighbours (two in =my_tasks.org=), and its notes
+  start after a blank line when the notes of the file do
+  (=org-supertask-blank-before-notes=).  The blank lines already in the file
+  are never removed.  An entry moved with =m= gets the blank lines of its new
+  place too (one after the project heading, two between entries in
+  =my_tasks.org=), and an entry moved away from the end of a file leaves no
+  blank line behind.
+- A *new file* starts with these sections and no other line: no =#+TITLE= or
+  =#+STARTUP=.  A =#+TODO= line is only added when Org's own keywords differ
+  from org-supertask's, so that the file keeps its keywords outside the
+  dashboard.
+
+** Changing the files from Emacs
+
+- =M-x org-supertask-add-file= adds a file (created when missing), a directory
+  or a pattern, with an optional name.
+- =M-x org-supertask-remove-file= stops managing a file; the file is untouched.
+- Both change the list for the session and offer to copy the new =setq= to
+  paste in =config.el=.  Nothing is saved with Customize: Doom loads
+  =custom.el= after =config.el=, so a saved value would silently override your
+  =config.el=.
+- =M-x org-supertask-copy-files-config= copies the current list as an Elisp
+  =setq= to paste in =config.el= (=agenda= stays =agenda=; add and remove ask
+  before replacing it with a fixed list).
+
+A file of =org-supertask-files= that does not exist is reported once and left
+out; the dashboard never creates it on its own, so a mistyped name cannot add
+a stray file.  Filing an entry into it (when it holds the =:inbox=,
+=:meetings= or =:projects= role) asks first.
+
+These commands are also in the command palette (=:=, type =file=).
+
+** Without any configuration
+
+With =org-supertask-files= left to =nil=, everything goes to =supertask.org= in
+your =org-directory= (=~/Documentos/MyOrg/supertask.org=), created on first use
+with the same structure:
+
+#+begin_src org
+,* Tasks 2026
+
+,#+BEGIN: clocktable :scope subtree :maxlevel 4
+,#+END:
+
+,** Project List
+
+,** Inbox
+
+,* Meetings 2026
+
+,** MEETINGS
+#+end_src
+
+* Keywords
+
+The keywords are, by default:
+
+#+begin_src emacs-lisp
+("TODO(t)" "MEETING(m)" "PROJ(p)" "IDEA(a)" "CHECK(h)" "INPROGRESS(i)"
+ "FEATURE(f)" "ONHOLD(o)" "BUG(b)" "|" "DONE(d)" "CANCELED(c)" "FIXED(x)")
+#+end_src
+
+Keywords before =|= are open, those after it done; the letter is the key of the
+state (=t= in the dashboard, =C-c C-t= in Org).  org-supertask applies this
+sequence to every managed file, whatever =org-todo-keywords= says, so the
+dashboard and Org always agree; the global =org-todo-keywords= is not changed,
+and a file with a =#+TODO= line of its own keeps it.
+
+To use other keywords, set =org-supertask-todo-keywords=, for instance:
+
+#+begin_src emacs-lisp
+(setq org-supertask-todo-keywords
+      '("TODO(t)" "NEXT(n)" "WAIT(w)" "MEETING(m)" "PROJ(p)" "BUG(b)"
+        "|" "DONE(d)" "CANCELED(c)" "FIXED(x)"))
+#+end_src
+
+Some options name keywords: =org-supertask-project-keywords= (=PROJ=),
+=org-supertask-meeting-keywords= (=MEETING=), =org-supertask-task-keyword=
+(=TODO=), =org-supertask-done-keyword= (=DONE=), =org-supertask-cancel-keyword=
+(=CANCELED=) and =org-supertask-done-keyword-alist= (=BUG= → =FIXED=).  The
+dashboard warns when one of them is missing from your sequence.
+
+* The screen
+
+** Panes and bars
+
+- The *title bar* shows the files, the number of entries shown, the late and
+  today counts, the view, the sort order and the filter.
+- The *FILTERS* pane (left) lists the projects, the tags, the states and, with
+  several files, the files, each with its number of open entries.  Every open
+  project is listed, even without open tasks, so that it can be opened; two
+  projects of the same name are one line.  =▸= marks what is selected; select
+  an entry (=RET= with the focus, or a click) to show only that, select it
+  again to show everything.  While something is selected, =✕ Clear selection=
+  is the first line.  =[= hides or shows the pane.
+- The *list* shows one line per entry, numbered, in groups with a rule.  A
+  project line (=+Back-end 1/4=) is the =PROJ= entry itself: =x=, =e=,
+  =i=... act on the project.
+- The *DETAIL* pane (right) shows every field of the selected entry, its notes
+  and its Org heading and planning line.  =]= hides or shows the pane.
+- The *status bar* shows the mode (=NORMAL=, =VISUAL=, =FILTER=, =FILTERS=,
+  =DETAIL=, =COMMAND=, =HELP=, =SETTINGS=, =DONE=), the keys of that mode, the
+  running clock, the open count and the date.
+
+The side panes hide themselves when the window is too narrow.  The mouse works:
+click to select, double-click to open in Org, wheel to scroll.
+
+** Moving between the panes
+
+=C-w h= and =C-w l= move the keyboard focus between the three panes, as they
+move between windows in Vim: FILTERS ← list → DETAIL.  The focused pane is
+marked =▌= in the title bar and names the mode in the status bar; the selected
+line of the list stays visible, dimmer.  On the leftmost or rightmost pane,
+=C-w h= and =C-w l= go on to the window on that side, so the other windows stay
+reachable; the other =C-w= keys (=C-w j=, =C-w v=...) are Evil's as usual.
+=C-w C-h= / =C-w C-l= and =C-w ←= / =C-w →= do the same.
+
+With the focus in the *FILTERS* pane:
+
+| Key           | Action                                                          |
+|---------------+-----------------------------------------------------------------|
+| =j= / =k=, =gg= / =G=, =C-d= / =C-u= | move the cursor (=▌=); the pane scrolls to every entry |
+| =RET=         | show only this project (or tag, state, file); again: show everything |
+| =RET= on =✕ Clear selection=, or =c= | clear the selection: show every entry again |
+| =ESC= / =q=, =C-w l= | back to the list                                      |
+
+Selecting another project replaces the selected one.  =Clear selection= removes
+the projects, tags, states and files selected; words typed with =/= stay (=F=
+removes everything).  =fx= clears the selection from any pane.  A project
+selected by its name shows that project only: =+Web= does not show =Website=;
+a partial name typed with =/=, such as =+web=, still shows both.
+
+With the focus in the *DETAIL* pane, =j= / =k=, =gg= / =G= and =C-d= / =C-u=
+scroll it, and the notes are shown in full (up to 200 lines); =ESC= / =q= or
+=C-w h= go back to the list.  The other keys act on the selected entry in
+every pane (=x=, =e=, =i=...).
+
+** Views
+
+| View     | Groups                                                             | =gt= cycles them |
+|----------+--------------------------------------------------------------------+------------------|
+| Projects | projects and sections in file order, with nesting (default)       |                  |
+| Agenda   | Overdue, Today, Tomorrow, Next 7 days, Later, No date             |                  |
+| States   | one group per keyword, in your keyword order                      |                  |
+| Priority | Priority A · HIGH, B · MEDIUM, C · LOW, No priority               |                  |
+| Meetings | Today, Upcoming, Past (not closed), Not scheduled                 |                  |
+| List     | everything in one flat todo.txt list: priority, then date         |                  |
+| Done     | the done entries by month of closing, the latest first (archive)  |                  |
+
+"Overdue" means a passed deadline, or a passed schedule when there is no
+deadline.  "Today" also holds the entries scheduled earlier whose deadline is
+still ahead, as in Org's agenda; the "today" count of the title bar and the
+=is:today= filter follow the same rule.  =S= cycles the order inside the groups: =auto= (the view's own
+order), =priority=, =date=, =state=, =title=.
+
+** Themes and settings
+
+=T= cycles the themes: =muted-slate= (default), =nord=, =dawn= (light),
+=matrix= and =emacs= (the colors of your current Emacs theme).  =,= opens the
+settings screen: theme, density, line numbers, panes, priority style ((A),
+HIGH or both), date style (=2026-12-24= or =tomorrow=), sort, done entries,
+auto-save.  Settings last for the session; the last row copies them as Elisp
+for your config, or opens Customize.
+
+Keywords use the colors of the theme (=org-supertask-keyword-colors=); set
+=org-supertask-use-org-faces= to =t= to use your =org-todo-keyword-faces= and
+=org-priority-faces= instead.  =org-supertask-themes= defines the themes:
+add your own palette there.
+
+** Command palette and help
+
+=:= opens the command palette: type a few letters of any command (=arch=,
+=sched=, =theme=...), move with the arrows or =C-n= / =C-p=, =RET= runs it.
+=?= shows every key; =j= / =k= scroll it, any other key closes it.  The
+transient menu of earlier versions is on =g?=.
+
+* How Org maps to the dashboard
+
+| Org                                            | org-supertask                                   |
+|------------------------------------------------+-------------------------------------------------|
+| heading with a TODO keyword                    | an entry (one line)                             |
+| heading tagged =:meeting:=, keyword or not     | a meeting entry                                 |
+| =PROJ= heading                                 | a project: a group, its children are its tasks |
+| =MEETING= heading                              | a meeting                                       |
+| nearest =PROJ= ancestor, else nearest heading without keyword | the group (=+project= in todo.txt terms) |
+| =[#A]= =[#B]= =[#C]= / no cookie               | (A) HIGH / (B) MEDIUM / (C) LOW / none          |
+| =SCHEDULED= (date, time, range, repeater)      | =sched:= (=at:= for meetings)                   |
+| =DEADLINE=                                     | =due:=                                          |
+| =DONE=, =CANCELED=, =FIXED=                    | done (hidden unless =zh=; all in the Done view) |
+| =LOGBOOK= clocks, =Effort= property            | =[clocked/effort]=                              |
+| body text                                      | notes (=¶=)                                     |
+| =- Attendees:= line (or =ATTENDEES=), =LOCATION= | meeting people and place                      |
+| =**** Notes= below a meeting                   | the notes of the meeting                        |
+| heading right below =** MEETINGS=              | a meeting, even without keyword                 |
+
+Other headings without a keyword are never listed as entries; nested tasks are
+indented under their parent.  Headings with the same title (such as two
+=Test Project=) stay separate.
+
+* Keys
+
+Every key below works in Evil normal state.  =SPC= stays Doom's leader.
+which-key describes the prefixes =n=, =c=, =d=, =C=, =f=, =y=, =z= and =g=.
+
+** Move and view
+
+| Key                 | Action                                                        |
+|---------------------+---------------------------------------------------------------|
+| =j= / =k=, arrows   | next / previous line (counts work: =5j=)                      |
+| =gg= / =G=          | first / last line                                             |
+| =C-d= / =C-u=       | half a page down / up (=C-u= with Evil; =C-f= / =C-b=, =PgDn= / =PgUp=: a page) |
+| =zz= =zt= =zb=      | scroll to show the selected line in the middle / top / bottom |
+| =gj= / =gk=, =}= / ={= | next / previous group                                       |
+| =RET= / =go=        | open the entry in its Org file / in another window           |
+| =TAB=, =za= =zo= =zc= | fold / unfold the group                                     |
+| =zR= =zM= =S-TAB=   | open all / close all / toggle all groups                      |
+| =zh=                | show / hide done entries                                      |
+| =gt= =gT=, =>= =<=  | next / previous view                                          |
+| =S=                 | cycle the sort order                                          |
+| =T=                 | cycle the theme                                               |
+| =[= / =]=           | hide / show the FILTERS pane / the DETAIL pane                |
+| =C-w h= / =C-w l=   | focus the pane on the left / right (see "Moving between the panes") |
+| =zl= / =zD=         | line numbers / density (compact or comfortable)               |
+| =gr=                | rescan the files (also automatic after saves)                 |
+| =?= / =:= / =,=     | help / command palette / settings                             |
+| =g?=                | the transient menu of every command                           |
+| =q=                 | quit                                                          |
+
+** Create
+
+| Key           | Action                                                                  |
+|---------------+-------------------------------------------------------------------------|
+| =a=           | quick add a todo.txt-like line (see below) into the group at point      |
+| =o=           | add right below the entry at point (or at the top of the group)         |
+| =A= (=nt=)    | new task with the form                                                  |
+| =M= (=nm=)    | schedule a meeting: title, date and time, then the form                 |
+| =P= (=np=)    | new project (next to the project at point)                              |
+| =ns=          | new subtask under the entry at point                                    |
+
+The group at point is a context: in a project the entry goes to that project, in
+the =Meetings= view a quick add creates a meeting, in the =States= view it gets the
+state of the group, in the =Priority= view its priority, in the agenda =Today=
+group it is scheduled today.
+
+** Edit
+
+| Key              | Action                                                                |
+|------------------+-----------------------------------------------------------------------|
+| =e=              | edit every field in the form                                          |
+| =i= (=cD=)       | write / edit the notes (description) in an Org buffer                 |
+| =R= (=cc=)       | rename                                                                |
+| =E=              | edit the whole entry as Org text (indirect buffer, all Org commands)   |
+| =x=              | done / reopen (=BUG= becomes =FIXED=, a repeating entry moves on)      |
+| =X=              | cancel / reopen                                                       |
+| =t= (=cS=)       | set the state with Org's fast selection (your =t m p a h i f o b d c x= keys) |
+| =p= (=cp=)       | priority: =a= HIGH, =b= MEDIUM, =c= LOW, =SPC= none                   |
+| =+= =-= (=K= =J=) | priority up / down: none → LOW → MEDIUM → HIGH                       |
+| =@= (=ct=)       | tags (comma separated, completion from all your tags)                 |
+| =ce= =cl= =ca=   | effort, location, attendees                                           |
+| =m= (=cm=)       | move to another project or section (or a new project)                 |
+| =M-j= =M-k=      | move down / up among its siblings in the file                         |
+
+Reopening (=x= or =X= again) restores the state the entry had before.  When
+that state cannot be guessed (a =PROJ=, =FEATURE= or =IDEA= marked =DONE=), it
+is kept in a =REOPEN_STATE= property while the entry is closed.  An entry
+without keyword, such as a heading tagged =:meeting:=, reopens without keyword.
+
+** Dates and clock
+
+| Key        | Action                                                                     |
+|------------+----------------------------------------------------------------------------|
+| =s=        | schedule: Org's date prompt and calendar, e.g. =fri 10:00=, =+2d 14:00-15:00=, =dec 24 9:30=, =10:00+1:30= |
+| =D=        | deadline (same prompt)                                                     |
+| =ds= =dD= (or =SPC u s= =SPC u D=) | remove the schedule / deadline                     |
+| =H= =L=    | move the date one day earlier / later (=3L= three days)                    |
+| =cr=       | repeat: =+1w=, =.+1d=, =++1m=... (empty stops it)                          |
+| =I= (=Ci=) | clock in                                                                   |
+| =O= (=Co=) | clock out                                                                  |
+| =Cc= =Cg=  | cancel the running clock / go to the clocked entry                         |
+| =Cl=       | log time worked earlier: start date and time, then =11:30= or a duration (=45m=, =1h30=) |
+| =Cr=       | clock report: today, this week, this month, all time (Org clock tables)    |
+
+** Delete, archive, undo
+
+| Key  | Action                                                                              |
+|------+-------------------------------------------------------------------------------------|
+| =dd= | delete (asks first; the text goes to the kill ring)                                 |
+|      | on a project: delete with its entries, move its entries elsewhere, or archive it    |
+| =da= | archive (=org-archive-subtree=, to =file.org_archive= by default)                   |
+| =dA= | archive the done entries of the current view (filter applied, folded groups left out); the prompt counts the open entries inside them |
+| =dp= | remove the priority                                                                 |
+| =u=  | undo the last change (30 levels, across files)                                      |
+
+=u= refuses when a file was changed outside org-supertask since that change;
+Org's own undo still works in the file.  Undoing an archive also removes the
+archived copy.  Clocking is not undoable (clock out or =Cc= instead).
+
+** Multi-selection (bulk)
+
+=v= starts a selection at the selected line (=VISUAL= in the status bar); move
+with =j= / =k= / =G=... and press =x= =X= =t= =p= =+= =-= =K= =J= =s= =D= =H=
+=L= =@= (adds tags) =m= or =d= (delete): the command applies to every selected
+entry.  =v=, =ESC= or =q= ends the selection.  Project lines inside the
+selection are ignored, so a selection that crosses into a project never acts on
+the project itself; bulk delete refuses projects (delete them one at a time
+with =dd=).
+
+** Copy and filter
+
+| Key                 | Action                                                       |
+|---------------------+--------------------------------------------------------------|
+| =yy= =yb= =yt= =yl= | copy the title / the notes / as a todo.txt line / store an Org link |
+| =/= (=ff=)          | filter, updated while you type (syntax below)                |
+| =fp= =ft= =fs= =fP= | filter by project / tag / state / priority                   |
+| =F= (=fc=)          | clear the filter                                             |
+| =fx=                | clear the selection of the FILTERS pane, keep typed words    |
+
+* Quick add: todo.txt syntax
+
+=a= (and the title prompt of =A=, =M=, =P=) reads one line:
+
+#+begin_example
+[STATE] [(A)] Title [+project] [@tag] [key:value...] [-- description]
+#+end_example
+
+| Token                               | Meaning                                                      |
+|-------------------------------------+--------------------------------------------------------------|
+| =BUG=, =MEETING=, =IDEA=...         | state, as first word, in capitals                            |
+| =(A)= =[#B]= =#c= =pri:a=           | priority                                                     |
+| =+Back-end=                  | project (or section such as =+Inbox=); loose match, a new name creates the project |
+| =@backend= or =:backend:urgent:=    | tags                                                         |
+| =sched:fri@10:00= =s:= =t:=         | scheduled; anything Org's date prompt reads, time joined with =@=, =T= or =_= |
+| =due:+3d= =d:= =deadline:=          | deadline                                                     |
+| =effort:1h30= =e:=                  | effort (=0:30=, =45m=, =2h=; a bare number is minutes, as in Org) |
+| =rec:+1w= =every:= =r:=             | repeater (=+1w=, =.+1d=, =++1m=, =weekly=)                   |
+| =loc:"Room 2"= =with:"Ana, Rui"=    | location and attendees (quote values with spaces)            |
+| =-- some text=                      | notes                                                        |
+
+Dates: =today=, =tomorrow=, =fri=, =+2d=, =2026-12-24=, =dec 24=, with a time
+=@10:00=, a range =@14:00-15:00= or a duration =@10:00+1:30=.  =TAB= completes
+=+projects= and =@tags=.  Examples:
+
+#+begin_example
+(A) Fix the login redirect +Back-end @backend due:fri -- Safari only
+MEETING Sprint review +Main-app sched:tomorrow@14:00-15:00 loc:"Room 2"
+Call the bank due:today@16:00
+IDEA Animated icons +Main-app
+#+end_example
+
+A new meeting without an end time lasts =org-supertask-meeting-duration= (60
+minutes).
+
+* The form
+
+=A=, =M=, =P= and =e= open a form showing every field:
+
+#+begin_example
+ New task
+
+  i  Title        Fix the login redirect
+  t  State        BUG
+  p  Priority     HIGH (A)
+  m  Project      +Back-end  ‹tasks›
+  s  Scheduled    <2026-12-09 Wed 10:00>  tomorrow 10:00
+  d  Deadline     —
+  r  Repeat       —
+  e  Effort       1:30
+  T  Tags         :backend:
+  D  Description  2 line(s), press D to edit
+                 │ Steps: log in twice.
+                 │ Only on Safari.
+
+  [ Save ]    C-c C-c · ZZ · RET here
+  [ Cancel ]  C-c C-k · ZQ · q
+#+end_example
+
+Move with =j= / =k= and press =RET= (or the field key) to edit a field, =x= to
+clear it.  Meetings also show =l= Location and =a= Attendees.  Save with
+=C-c C-c= or =ZZ=, cancel with =C-c C-k=, =ZQ= or =q=.  The description opens an
+Org buffer: write, then =C-c C-c= or =ZZ= (=C-c C-k= / =ZQ= cancels).  A line
+starting with stars, such as =* item=, is saved with one space before it (an
+Org list item), so it can never become a heading.
+
+Each date keeps its own repeater: editing only Scheduled leaves the Deadline
+untouched.  Changing the Repeat field gives the new repeater to both dates.
+
+* Filter syntax
+
+Words match titles, projects and tags; tokens combine with AND; =-token=
+negates.
+
+| Token                                   | Matches                                    |
+|-----------------------------------------+--------------------------------------------|
+| =login=                                 | text in the title, project or tags          |
+| =+way2ds=                               | project                                    |
+| =@back= or =:back=                      | tag (prefix, inherited tags included)      |
+| =(A)= =#a= =pri:a= =pri:none=           | priority                                   |
+| =BUG= or =is:bug=                       | state                                      |
+| =file:tasks=                            | file: a file's =:name= selects that file; other text matches names by prefix |
+| =is:open= =is:done= =is:overdue= =is:today= | status                                 |
+| =is:meeting= =is:project= =is:task=     | type                                       |
+| =is:clocking= =is:clocked= =is:repeat= =is:desc= =is:nodate= | other                 |
+| =due:today= =due:week= =due:overdue= =due:none= =due:+3d= =due:2026-12-24= | deadline |
+| =sched:...=                             | the same for the schedule                  |
+
+=is:done= or a done keyword shows done entries even when they are hidden.
+=is:done= matches every done state; =DONE= matches that keyword only.  A click
+in the FILTERS pane, =fp=, =ft=, =fs= and =fP= replace the filter of the same
+kind (project, tag, state, priority, file) and keep the others.
+
+* Options
+
+All options are in =M-x customize-group RET org-supertask=.
+
+| Option                                | Default                    | Purpose                                     |
+|---------------------------------------+----------------------------+---------------------------------------------|
+| =org-supertask-files=                 | =supertask.org= in =org-directory= | files, directories, patterns, roles   |
+| =org-supertask-default-file=          | the =:inbox= file, else the first | new projects and inbox tasks        |
+| =org-supertask-meetings-file=         | the =:meetings= file, else default | new meetings                       |
+| =org-supertask-inbox-heading=         | =("Tasks %Y" "Inbox")=     | heading when no file has =:inbox=           |
+| =org-supertask-meetings-heading=      | =("Meetings %Y" "MEETINGS")= | heading when no file has =:meetings=      |
+| =org-supertask-projects-heading=      | ="Tasks %Y"=               | heading when no file has =:projects=        |
+| =org-supertask-project-list-heading=  | ="Project List"=           | list of links kept in sync with the projects |
+| =org-supertask-section-clocktable=    | =t=                        | clock table in a new projects section       |
+| =org-supertask-todo-keywords=         | the sequence above         | keywords of every managed file              |
+| =org-supertask-project-keywords=      | =("PROJ")=                 | project keywords                            |
+| =org-supertask-meeting-keywords=      | =("MEETING")=              | meeting keywords                            |
+| =org-supertask-meeting-tag=           | ="meeting"=                | tag making any heading a meeting            |
+| =org-supertask-done-keyword-alist=    | =(("BUG" . "FIXED"))=      | done keyword per state                      |
+| =org-supertask-priority-labels=       | HIGH, MEDIUM, LOW          | priority names                              |
+| =org-supertask-repeat-keeps-state=    | =t=                        | a repeating MEETING stays a MEETING         |
+| =org-supertask-clock-in-state=        | =nil=                      | e.g. ="INPROGRESS"= on clock in             |
+| =org-supertask-clock-in-from-states=  | =("TODO" "CHECK" "ONHOLD")= | states switched on clock in                |
+| =org-supertask-meeting-duration=      | =60=                       | default meeting length (minutes)            |
+| =org-supertask-meeting-end-style=     | =deadline=                 | end as =DEADLINE=, or =range= (=10:00-11:00=) |
+| =org-supertask-attendees-style=       | =body=                     | =- Attendees:= line, or =property=          |
+| =org-supertask-meeting-notes-heading= | ="Notes"=                  | =**** Notes= of meetings, =nil= for the body |
+| =org-supertask-blank-before-notes=    | =auto=                     | blank line before new notes: as the file, =t=, =nil= |
+| =org-supertask-default-view=          | =projects=                 | first view                                  |
+| =org-supertask-default-sort=          | =auto=                     | order inside the groups                     |
+| =org-supertask-show-done=             | =nil=                      | show done entries at start                  |
+| =org-supertask-theme=                 | =muted-slate=              | color theme (=T= cycles)                    |
+| =org-supertask-themes=                | 4 palettes                 | the themes; add your own                    |
+| =org-supertask-keyword-colors=        | a color per keyword        | keyword colors in the theme                 |
+| =org-supertask-use-org-faces=         | =nil=                      | use =org-todo-keyword-faces= instead        |
+| =org-supertask-show-sidebar=          | =t=                        | FILTERS pane                                |
+| =org-supertask-show-detail=           | =t=                        | DETAIL pane                                 |
+| =org-supertask-sidebar-width=         | =26=                       | FILTERS width                               |
+| =org-supertask-detail-width=          | =36=                       | DETAIL width                                |
+| =org-supertask-line-numbers=          | =t=                        | numbered entries                            |
+| =org-supertask-density=               | =compact=                  | or =comfortable= (blank line between groups) |
+| =org-supertask-priority-style=        | =letter=                   | =(A)=, =label= (HIGH) or =both=             |
+| =org-supertask-date-style=            | =iso=                      | =2026-12-24= or =relative= (=tomorrow=)     |
+| =org-supertask-preview-lines=         | =12=                       | notes lines in DETAIL                       |
+| =org-supertask-auto-save=             | =t=                        | save after each change                      |
+| =org-supertask-insert-at-top=         | =nil=                      | new entries first instead of last           |
+| =org-supertask-undo-limit=            | =30=                       | undo levels                                 |
+
+For instance, to use the Nord theme and switch tasks to =INPROGRESS= when you
+clock in:
+
+#+begin_src emacs-lisp
+(after! org-supertask
+  (setq org-supertask-theme 'nord
+        org-supertask-clock-in-state "INPROGRESS"))
+#+end_src
+
+* Other commands
+
+- =M-x org-supertask-export-todotxt= writes every entry to a todo.txt file.  It
+  never overwrites an Org file, and asks before overwriting any other file.
+- =M-x org-supertask-clock-report= works from anywhere.
+
+* Tests
+
+#+begin_src sh
+make test      # ERT suite, with Doom's Org and Evil
+make compile   # byte-compile, should print no warning
+#+end_src
+
+The =Makefile= uses =~/.config/emacs/.local/straight/build-30.2=; set
+=STRAIGHT=... to another build directory, or run =make test-builtin= for
+Emacs' own Org without Evil.  When =my_tasks.org= and =my_meetings.org= are next
+to the package, one test runs on copies of them: they are only read.
